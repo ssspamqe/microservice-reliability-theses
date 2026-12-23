@@ -1,0 +1,11 @@
+\chapter*{Abstract}
+\markboth{Abstract}{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+This thesis examines how reliably fixed alert rules detect microservice faults and whether adding metrics and traces to application logs changes a large language model's diagnosis or first recovery proposal. The experiments use an instrumented three-service order-processing application deployed on Kubernetes.
+
+Four exploratory trials produced distinct combinations of alert, request, and trace evidence. An incorrect dependency URL and a database-path interruption produced similar caller warnings and failed orders despite passing infrastructure checks. The traces located the failures at different points in the request path. Orders still completed under heap pressure and during delayed database replies. The corresponding rules fired 13.7 and 18.7 seconds after the fault requests. The order error rule fired 23.7 seconds after the database-path fault request.
+
+The planned comparison evaluates 40 captured incidents twice, using the same model and prompt for logs alone and for logs with metrics and traces. It will report detection performance, fault-type and component accuracy, first-action acceptability, input size, and inference latency. The pilot measurements establish which signals are available for this comparison.
+
+\noindent\textbf{Keywords} microservices, observability, failure detection, large language models, fault injection

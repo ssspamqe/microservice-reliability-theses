@@ -1,0 +1,21 @@
+\chapter{Fault Scenario Catalogue}
+\label{app:fault-catalogue}
+
+F2, F4, F8, and F10 were piloted and selected for the main experiments. The remaining six scenarios were candidates in the original proposal.\footnote{Original research proposal, Section 6.1.}
+
+{\small\singlespacing\raggedright
+\begin{description}
+\setlength{\itemsep}{2pt}
+\setlength{\parsep}{0pt}
+\item[F1] \textbf{One-off service crash.} The inventory service crashes once. Orders can fail briefly before Kubernetes restarts the container and the service recovers.
+\item[F2] \textbf{Inventory heap pressure.} Temporary allocations raise JVM heap use and garbage-collection activity. Inventory stays live, and orders can still complete.
+\item[F3] \textbf{Database connection pool exhaustion.} Inventory's database pool runs out of available connections. Requests may time out while PostgreSQL remains reachable.
+\item[F4] \textbf{Incorrect inventory URL.} A configuration change sends order reservations to the wrong destination. The connection is refused, and the order endpoint returns HTTP~503.
+\item[F5] \textbf{Faulty payment release.} A new payment-service version introduces a regression. The affected endpoint begins returning HTTP~500 after rollout.
+\item[F6] \textbf{Slow payment dependency.} The payment service takes longer to respond, increasing end-to-end order latency. Traces locate the delay in the payment call.
+\item[F7] \textbf{CPU-intensive feature.} A feature flag enables expensive work in inventory. CPU usage and request latency rise after the flag change.
+\item[F8] \textbf{Loss of database connectivity.} Inventory loses its connection to PostgreSQL. Orders fail with database I/O errors, while an independent database query can succeed.
+\item[F9] \textbf{Database schema fault.} The database schema lacks a table used by inventory. Queries that depend on the missing table fail.
+\item[F10] \textbf{Transient database reply delay.} PostgreSQL replies to inventory are delayed temporarily. Orders still complete, and latency falls when the delay ends.
+\end{description}
+}

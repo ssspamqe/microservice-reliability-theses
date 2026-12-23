@@ -1,0 +1,85 @@
+\chapter{Evaluation and Discussion}
+\label{ch:evaluation}
+
+\section{Pilot Protocol}
+
+Each of the four faults was exercised once. F4 was tested in a separate manual configuration trial. An 80-second baseline preceded the timed trials F2, F10, and F8, in that order. The client issued one new order every four seconds, using a distinct identifier and ordering one unit from a phase-specific SKU initially stocked with 1,000 units. The same application processes and database connection pool served all three phases. A request was assigned to the active fault if it started at or after the agent's recorded activation and before release. Client latency includes the local port forward.
+
+The 80-second baseline produced 20 valid receipts with a median latency of 58.55~ms, including the first request at 493.4~ms. One latency alert entered the pending state and none fired. The trials recorded telemetry and order outcomes without model inference, experimental dispatch, automated repair, or external notification.
+
+\section{F4: Incorrect Inventory URL}
+
+The operator changed \texttt{TESTBED\_INVENTORY\_URL} to an incorrect loopback endpoint and later restored the original service address. All 12 baseline requests returned HTTP 201. Each of the 18 requests during the faulty configuration returned HTTP 503. All 13 requests after the restored rollout returned HTTP 201. The client issued 43 requests using 42 distinct IDs, because it retried the first failed order with the same ID. It paused during both rollout transitions.
+
+Readiness returned \texttt{UP} in the same second as the first two HTTP 503 responses. All 17 scrapes per service succeeded from that check through the restoration request. The failed trace recorded a refused connection at the incorrect reservation destination. After restoration, the retry reached inventory, PostgreSQL, and payment. The seven-second interval from the restoration request ends at the first sampled success. The exact recovery time within that interval remains unobserved because the client paused during rollout.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f4-grafana-order-status.pdf}
+\caption{F4 order response rates in Grafana. The one-minute rate window smooths the changes between healthy, faulty, and restored phases. Times are Moscow time.}
+\label{fig:f4-status}
+\end{figure}
+
+Figure~\ref{fig:f4-status} shows the change in response mix and its return after manual restoration. A retrospective query returned a positive increase in order errors 15 seconds after the fault request and again at the next five-second evaluation. The rules were installed after this trial, so the query result is retrospective and a live F4 firing delay remains to be measured.
+
+\section{F2, F10, and F8: Timed Perturbations}
+
+Table~\ref{tab:pilot} reports request outcomes during each fault and for the rest of its observation phase, approximately 75 seconds after release. Each row describes one episode. Medians include failed requests, so the F8 active-fault median represents the time to receive a failure response. Alert delay is the first corresponding firing sample minus the fault request timestamp.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Request outcomes and first qualifying alert delays in the timed trials.}
+\label{tab:pilot}
+\begin{tabularx}{\textwidth}{@{}Yrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Completed orders} & \multicolumn{2}{c}{Median latency (ms)} & Alert \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Fault & During & After & During & After & delay (s) \\
+\midrule
+F2 Heap pressure & 11/11 & 19/19 & 51.3 & 50.4 & 13.7 \\
+F10 Reply delay & 11/11 & 19/19 & 1,064.0 & 35.8 & 18.7 \\
+F8 Path loss & 0/11 & 19/19 & 4,028.9 & 37.0 & 23.7 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{F2: Heap Pressure}
+
+The agent held 160~MiB of arrays and created short-lived allocations in the inventory JVM. Heap use reached 221.0~MiB, and the garbage-collection pause counter increased by 54 between the first and last scrapes inside the perturbation. Figure~\ref{fig:f2-heap} shows the heap rising above the rule threshold and falling after the agent released the arrays and requested garbage collection. All orders completed. The observations support continued monitoring for this episode and leave the effect of a restart unmeasured.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f2-grafana.pdf}
+\caption{Inventory heap usage during F2. The injector released its arrays and requested garbage collection at the end of the perturbation.}
+\label{fig:f2-heap}
+\end{figure}
+
+\subsection{F10: Database Reply Delay}
+
+The relay added 200~ms per database reply chunk. All orders completed, while median client latency during the injection reached 1,064~ms. The example trace shows that inventory took about 1.05 seconds of a 1.07-second order, with about 418~ms spent in the SQL insert (Figure~\ref{fig:f10-trace}). A later reservation took 7.1~ms. The return to low latency after the timed release demonstrates why the comparison needs a control without experimental intervention.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f10-jaeger.pdf}
+\caption{F10 Jaeger trace \texttt{b3c26fd}. The inventory reservation dominates the order duration.}
+\label{fig:f10-trace}
+\end{figure}
+
+\subsection{F8: Loss of the Inventory-to-Database Path}
+
+The relay discarded traffic between inventory and PostgreSQL. All 11 orders returned HTTP 503 during the perturbation. All four application and database pods were ready at the independent check, and PostgreSQL answered a query that bypassed the relay. The trace linked the caller's reservation warning to a database I/O failure in inventory. The caller finished with a failure after about four seconds, while the database operation failed later. Figure~\ref{fig:f8-trace} shows the failed request path.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f8-jaeger.pdf}
+\caption{F8 Jaeger trace \texttt{574a2f4}. Inventory continued waiting for the database after the order service returned HTTP 503.}
+\label{fig:f8-trace}
+\end{figure}
+
+The first successful receipt arrived 2.17 seconds after the relay resumed forwarding. That request took 1,472.4~ms, and the next order took 36.7~ms. A verifier using a single receipt would have declared success while latency was still elevated. The slow-order rule fired at 58.7 seconds after the F8 request while the order error rule was still firing. Both alerts belong to the same episode. The relay had resumed forwarding before the planned 90-second dispatch point, so a longer F8 trial is needed to exercise escalation while the path remains unavailable.
+
+\section{Implications and Limitations}
+
+All 88 scrapes per service succeeded during the baseline and timed trials, and the pod restart counts were unchanged. The 99 valid receipts matched 99 persisted reservations by order ID and quantity. No reservation matched any of the 11 failed orders. The scrape and receipt records show that the monitored services remained reachable while orders failed. The latency of the first successful F8 receipt also shows why the proposed verifier checks behaviour over a sustained interval.
+
+The timed faults shared a connection pool. Separate SKUs isolated stock state, while pooled connections and alert windows could carry over. The F4 client paused during rollout. The timed faults used injector-controlled release, including a garbage-collection request for F2. Estimating policy effects requires the matched comparison defined in Chapter~\ref{ch:methodology}.

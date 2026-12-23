@@ -1,0 +1,131 @@
+\chapter{Implementation}
+\label{ch:implementation}
+
+\section{Order-Processing Testbed}
+
+The shared testbed is an order-processing application running in the \texttt{testbed} namespace of a dedicated local Minikube profile. The deployment script creates the profile with the Docker driver and runtime. Each of the three application services is an independently built Java~25 and Spring Boot~4 application with its own Gradle Wrapper, Dockerfile, and Kubernetes deployment. The deployment uses Kubernetes Services for communication within the cluster and local port forwarding for the pilot workload and dashboards.
+
+Table~\ref{tab:testbed-services} lists the services defined by the testbed deployment.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Services in the testbed and their responsibilities.}
+\label{tab:testbed-services}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Kubernetes service & Responsibility \\
+\midrule
+\texttt{order-service} & Accepts \texttt{POST /orders} and coordinates stock reservation and payment. \\
+\texttt{inventory-service} & Checks stock and reserves units for an order. \\
+\texttt{payment-service} & Simulates a payment and derives a stable payment identifier from the order ID. \\
+\texttt{postgres} & Persists stock balances and inventory reservations. \\
+\texttt{prometheus} & Scrapes application metrics and evaluates alert rules. \\
+\texttt{grafana} & Queries Prometheus and displays the testbed dashboards. \\
+\texttt{otel-collector} & Receives OpenTelemetry logs and traces and forwards them to OpenSearch and Jaeger, respectively. \\
+\texttt{opensearch} & Indexes application logs in \texttt{testbed-logs}. \\
+\texttt{opensearch-dashboards} & Provides the Discover interface for filtering and inspecting indexed logs. \\
+\texttt{jaeger} & Stores distributed traces in memory and displays the service and database spans for a request. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering\small\singlespacing
+\setlength{\unitlength}{1pt}
+\begin{picture}(360,128)
+  \put(180,117){\makebox(0,0){\fbox{Order client}}}
+  \put(180,107){\vector(0,-1){12}}
+  \put(188,101){\makebox(0,0)[l]{\texttt{POST /orders}}}
+  \put(180,85){\makebox(0,0){\fbox{Order service}}}
+  \put(163,76){\vector(-3,-1){60}}
+  \put(197,76){\vector(3,-1){60}}
+  \put(90,78){\makebox(0,0){1. Reserve stock}}
+  \put(270,78){\makebox(0,0){2. Simulate payment}}
+  \put(94,47){\makebox(0,0){\fbox{Inventory service}}}
+  \put(266,47){\makebox(0,0){\fbox{Payment service}}}
+  \put(94,37){\vector(0,-1){17}}
+  \put(102,29){\makebox(0,0)[l]{JDBC}}
+  \put(94,10){\makebox(0,0){\fbox{PostgreSQL}}}
+\end{picture}
+\caption{Request path. The order service calls payment after a successful reservation.}
+\label{fig:order-path}
+\end{figure}
+\FloatBarrier
+
+In Figure~\ref{fig:order-path}, inventory commits the stock deduction and reservation in PostgreSQL before the order service calls payment. Table~\ref{tab:order-fields} describes the fields used to place the order, update stock, and check the receipt.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Order request, inventory, and receipt fields.}
+\label{tab:order-fields}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Field & Meaning and use \\
+\midrule
+\texttt{orderId} & Client-generated universally unique identifier (UUID) for one logical order. Inventory stores it as \texttt{order\_id} and uses it to find a prior reservation on retry. \\
+\texttt{sku} & Stock keeping unit, such as \texttt{SKU-1}. This code identifies the stock item and can be shared by many orders. \\
+\texttt{quantity} & Positive integer number of units requested from the selected SKU. \\
+\texttt{available} & Unreserved units for a SKU in PostgreSQL. A new reservation deducts \texttt{quantity} when enough units are available. \\
+\texttt{reservationId} & Identifier returned by inventory for a successful reservation. The testbed uses the same UUID as \texttt{orderId}. \\
+\texttt{paymentId} & Identifier returned by the payment simulator. It also equals \texttt{orderId}. \\
+\texttt{status} & Receipt field set to \texttt{COMPLETED} after the order service validates both downstream receipts. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+For example, an order for \texttt{SKU-1} with \texttt{quantity} set to 2 reserves two units if stock is available. If payment fails after that reservation commits, the client can send the same \texttt{orderId}, \texttt{sku}, and \texttt{quantity} again. Inventory returns the existing reservation without a second stock deduction. Reusing the order ID with a different SKU or quantity returns HTTP~409.
+
+The client accepts an order as complete when it receives HTTP~201, \texttt{status} set to \texttt{COMPLETED}, and both receipt IDs equal to the original \texttt{orderId}. HTTP~400 denotes an invalid request. HTTP~409 covers unavailable stock or a conflicting retry. HTTP~503 can indicate an unavailable dependency or an invalid downstream receipt even while service readiness passes.
+
+\section{Telemetry and Fault Control}
+
+Prometheus scrapes HTTP, JVM, and process metrics from Spring Boot Actuator every five seconds and evaluates the pilot rules on the same cadence. The Grafana dashboards show order rates, request latency, heap usage, and scrape status. The OpenTelemetry Java agent instruments the three application services and sends their traces and logs to the Collector. The \texttt{traceId} identifies a distributed request trace across services. The \texttt{spanId} identifies an individual operation within that trace, such as a reservation call or a database query. An HTTP retry can have its own trace while retaining the same \texttt{orderId}. Logs emitted during an active span carry both telemetry identifiers for joining OpenSearch records to Jaeger spans. The evidence archive retains selected spans and log records for analysis after the run.
+
+In the timed request log, \texttt{phase} labels the baseline or fault phase. The \texttt{order\_id} column identifies the order and joins receipts to database reservations. The \texttt{trace\_id} column locates the trace for that request. The \texttt{http} column records the HTTP response code, \texttt{receipt\_valid} records whether the response met the completion checks, and \texttt{elapsed\_ms} is the client-observed duration in milliseconds.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Prometheus alert conditions used in the timed pilot trials.}
+\label{tab:alerts}
+\begin{tabularx}{\textwidth}{@{}lYr@{}}
+\toprule
+Scenario & Condition & Hold time \\
+\midrule
+F2 & Inventory heap usage above 200~MiB. & 10~s \\
+F4, F8 & Positive increase in order HTTP 5xx responses over 30~s. & 5~s \\
+F10 & Mean duration of HTTP 201 orders above 300~ms over 20~s. & 5~s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A rule enters the firing state after its condition holds for the configured interval in Table~\ref{tab:alerts}. The recorded detection time is the first firing sample associated with the episode. F4 and F8 can both produce order-server errors, so traces or logs are needed to distinguish the failing links. The rules were installed after the F4 trial.
+
+F4 was applied through a temporary change to the inventory URL in the order service's deployment. For F2, F10, and F8, a temporary Java agent and database relay ran in the inventory instance. The relay was present during both the healthy baseline and the three fault phases. The agent produced bounded heap pressure or changed relay behaviour for approximately 45 seconds. The normal service images and deployment manifests exclude the pilot injector. Independent PostgreSQL queries, pod checks, and reservation reconciliation establish which parts of the application remained functional during the perturbations.
+
+\section{Proposed Recovery Coordination Contract}
+
+The design applies runtime coordination contracts to the model, executor, and human operator~\cite{ciancarini2027coordination}. The model receives an incident snapshot and returns a structured diagnosis and one typed operation. The dispatcher accepts only catalogue operations with schema-valid, bounded parameters and a target in the application namespace. The proposed recovery account has a restricted scope. Fault injection uses separate permissions. The operator receives escalation evidence for cases beyond the executor's authority or where recovery checks fail.
+
+The state-dependent validator evaluates preconditions against the current system state. For a configuration rollback, it checks that a known-good version exists and the faulty configuration is still active. For a restart, it checks the target and the remaining restart budget. The audit record associates the evidence and saved proposal with the policy version, admissibility verdict, reason, prerequisites, execution, and outcome checks. Table~\ref{tab:catalogue} lists the proposed operations and representative conditions.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Proposed operation catalogue and example admission requirements.}
+\label{tab:catalogue}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Operation & Example requirement \\
+\midrule
+\texttt{restart\_service} & Target order, inventory, or payment. Enforce at most two restarts per service in ten minutes. \\
+\texttt{rollback\_config} & A previous versioned configuration is available for that service. \\
+\texttt{rollback\_version} & A previous healthy deployment revision is available. \\
+\texttt{enable\_fallback} & The caller and callee have an implemented fallback. \\
+\texttt{disable\_feature\_flag} & The flag exists and is currently enabled. \\
+\texttt{scale\_service} & The target is stateless and the requested count is one to three. \\
+\texttt{no\_action} & No mutation. Continue observing the episode. \\
+\texttt{escalate} & Provide a reason and transfer the incident to an operator. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The proposed verifier will evaluate readiness, sustained order completion, latency, and consistency of stock and reservations. If verification fails in C3, the executor may request a reversal when an appropriate inverse operation is available and its preconditions hold. Otherwise it sends the operator the proposal, execution record, and failed checks. The pilot trials used the deployed testbed and instrumentation. The dispatcher, state-dependent validator, and active verifier are planned components of the matched study.

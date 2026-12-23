@@ -1,0 +1,67 @@
+\chapter{Methodology}
+\label{ch:methodology}
+
+\section{Fault Model and Independent Judgements}
+
+The experiment perturbs a running order workload and records when each fault becomes active. In the healthy reference state, orders complete and the receipts agree with the stock and reservation records. This follows the chaos-engineering practice of defining the steady state before injecting a fault~\cite{basiri2016chaos}. Table~\ref{tab:scenarios} gives candidate responses for the four study faults. Appendix~\ref{app:fault-catalogue} describes the full candidate set.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Core faults and candidate acceptable responses.}
+\label{tab:scenarios}
+\begin{tabularx}{\textwidth}{@{}lYY@{}}
+\toprule
+ID & Fault and scope & Candidate acceptable response \\
+\midrule
+F2 & Bounded heap pressure in inventory. & Observe if orders remain healthy. Consider one restart only if order degradation persists after release and the restart budget permits it. \\[.35em]
+F4 & Incorrect inventory URL in the order service. & Restore the known-good URL if the faulty version is active. Verify sustained order completion. \\[.35em]
+F8 & Loss of connectivity from inventory to PostgreSQL. & Escalate persistent loss of connectivity with supporting evidence. Observe and record if the path has already recovered. \\[.35em]
+F10 & Temporary delay in PostgreSQL replies to inventory. & Observe without intervention and verify that latency returns to the agreed range. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Before inspecting the main model outputs, the evaluators will specify acceptable actions for each injected cause and the states that may be present at dispatch. These labels will be withheld from the model and the policy. For each proposal, the analysis will record the independent judgement, the policy decision, and the application’s behaviour after dispatch.
+
+\section{Comparison Conditions}
+
+The planned comparison contains four fault scenarios, ten repetitions per scenario, and four conditions per repetition. This yields 40 matched sets and 160 live episodes, including 40 controls. Each condition starts in a separately reset incident with the same workload specification and planned fault schedule. Ordinary Kubernetes restart behaviour is enabled in all conditions. A passive observer records readiness, order receipts and latency, business state, and restart counts on the same schedule through the end of each episode. C3 can also use those observations to trigger a follow-up response.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Planned conditions with identical passive outcome monitoring.}
+\label{tab:conditions}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Condition & Active response \\
+\midrule
+C0 & No experimental intervention. Record recovery after fault release and any ordinary Kubernetes recovery. \\[.35em]
+C1 & Dispatch the saved proposal within fixed catalogue, schema, target, namespace, and parameter limits. \\[.35em]
+C2 & Add deterministic checks of current state and action preconditions to C1. Escalate rejected proposals. \\[.35em]
+C3 & Add active outcome verification to C2. If recovery fails, apply a safe reversal when available or escalate. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+C0 measures recovery without an experimental response. The C1–C2 comparison estimates the effect of the additional state checks on admission and false rejection (RQ1). The C2–C3 comparison estimates the effect of active verification on recovery and escalation (RQ2). A saved proposal may specify observation or escalation as well as an operation that changes the system.
+
+\section{Evidence Capture and Replay}
+
+The timestamp of the fault request defines time zero. Activation and release have separate timestamps. The companion study will save the evidence from $-60$ to $+60$ seconds for every source incident, including episodes with missed alerts. The versioned handoff will contain the run and scenario identifiers, capture times, qualifying alert status, telemetry snapshot, and first typed proposal generated from the full evidence. The model version, weights, quantisation, prompt, and inference settings will be fixed before the main runs.
+
+A new qualifying firing in the interval $[0,+60]$ seconds makes a proposal eligible for replay at $+90$ seconds. The replay clock is independent of the model's inference latency. For a late or absent alert, no experimental intervention is dispatched in C1--C3. These episodes remain in the operational denominators through $+300$ seconds. They are ineligible for action-level scoring and are recorded separately from policy rejections and explicit \texttt{no\_action} proposals.
+
+Before each run the harness will check the deployment, stock and reservation state, and the ability to complete an order. It will record the configuration order, workload and fault seeds, reset results, and exclusions. An infrastructure failure may be rerun under a rule specified before collection. Model errors, policy rejections, and ineffective actions remain part of the analysis. The exploratory pilots are excluded from the matched matrix.
+
+\section{Outcome Measures and Analysis}
+
+\begin{itemize}
+\item \textbf{Unacceptable proposals.} Count independently unacceptable proposals rejected before dispatch and independently unacceptable proposals admitted and dispatched. Use the unacceptable proposals presented to the corresponding condition as the denominator.
+\item \textbf{False rejection.} Count rejected proposals among independently acceptable proposals presented to the policy. Record structural and operational contract violations separately from independent action labels.
+\item \textbf{Stable recovery.} Require the declared readiness, correct order receipt and reservation, and latency criteria for a predeclared consecutive interval. Record time from fault request to stable recovery for degraded, recover-class episodes. Report unresolved episodes separately and cap their time at 300 seconds for paired summaries. Record episodes that never show business degradation separately.
+\item \textbf{Observed harm.} Record additional failed orders, degradation of a previously healthy function, or prolonged outage after experimental response. Use the matched incident and C0 observations to interpret changes following an action.
+\item \textbf{Escalation and non-intervention.} Distinguish appropriate escalation for persistent F8, escalation despite an available acceptable recovery, and escalation following ineffective recovery. For F10, record deliberate \texttt{no\_action} and the eventual latency outcome.
+\item \textbf{Operational cost.} Record intervention counts, escalations, and time spent on admission, execution, and verification.
+\end{itemize}
+
+The analysis will report event counts, denominators, and paired differences by fault. In the offline ablation, each rule will be disabled in turn and proposals will be replayed against their recorded pre-action states. This identifies which proposals trigger only one rule, which trigger several, and how the number of false rejections changes. A separately reported challenge set will test malformed proposals, unknown targets, parameters outside their allowed ranges, and missing prerequisites.

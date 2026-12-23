@@ -1,0 +1,26 @@
+\appendix
+\chapter{Pilot Evidence}
+\label{app:evidence}
+
+Request and event records use UTC. Dashboard figures show Moscow time (UTC+3). Table~\ref{tab:evidence} identifies the sources for Chapter~\ref{ch:evaluation}.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Sources of the pilot measurements.}
+\label{tab:evidence}
+\begin{tabularx}{\textwidth}{@{}YY@{}}
+\toprule
+Records & Use \\
+\midrule
+F4 deployment events and request logs & F4 timing, response counts, and the repeated order ID. \\
+F4 Prometheus queries & F4 scrapes and retrospective error expression. \\
+Workload events, request logs, and reservation records & Timed fault boundaries, orders, stock, and restarts. \\
+Prometheus samples from the timed trials & Firing samples, heap pools, and collection counts. \\
+Grafana panels, Jaeger traces, and OpenSearch logs & Service metrics and correlated requests across the baseline and four faults. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Classify a timed request by comparing its start timestamp with the recorded activation and release. Measure alert delay from the fault request to the first firing sample, and sum heap pools at each scrape. The separate F4 request log records response codes in \texttt{http\_status} and durations in \texttt{duration\_seconds}.
+
+\input{../fault-catalogue}

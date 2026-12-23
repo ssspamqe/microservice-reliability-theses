@@ -1,0 +1,209 @@
+\chapter{Literature Review}
+\label{ch:literature}
+
+Work on observability and root-cause analysis helps operators decide when a change in service behaviour warrants investigation and what caused it. Recovery research also considers which interventions a system permits and how it measures their effects.
+
+A qualifying alert counts as a detection, a correctly identified service counts towards localisation accuracy, and evidence of an effective repair comes from observations after execution. These measures answer different questions even when a single system produces all three outcomes~\cite{zhang2024microservices,zhang2025aiops,qi2026r2act}.
+
+\section{Failure Management in Microservice Systems}
+
+\subsection{Failures, symptoms, and service dependencies}
+
+Microservice applications distribute request processing across independently deployed components. This separation supports modular development and deployment, but also distributes the evidence needed to understand a failure. A timeout observed by a caller may originate in a slow dependency, resource contention, an unavailable database, or a recent configuration change. The component reporting an error is consequently not always the component responsible for it. Surveys of microservice diagnosis identify this propagation of symptoms, together with heterogeneous telemetry and changing dependencies, as central difficulties in establishing root causes~\cite{zhang2024microservices,zhou2021faults}.
+
+Train-Ticket reproduces industrial failure mechanisms to examine how different forms of evidence support debugging. DeathStarBench characterises end-to-end workloads in which resource contention and dependencies affect tail latency and dropped requests. The two benchmarks relate component observations to the behaviour of a representative application workload~\cite{zhou2021faults,gan2019deathstar}.
+
+Diagnosis can yield a ranked metric, a faulty service, a fault class, or a propagation path. RCAEval illustrates the importance of specifying which output a method is scored against. A correctly identified service narrows the search for a repair. Action selection also depends on the mechanism, the current state, and the operations available to the responder~\cite{zhang2024microservices,pham2025rcaeval}.
+
+\subsection{From detection to recovery}
+
+The autonomic-computing literature places self-healing within a feedback loop of monitoring, analysis, planning, and execution over shared knowledge. This decomposition remains useful when an LLM participates in incident response: observations support analysis, analysis informs an intervention, and subsequent observations determine whether the intervention achieved its objective. The AIOps literature develops a corresponding task taxonomy that separates data processing, anomaly detection, root-cause analysis, and remediation~\cite{kephart2003autonomic,zhang2025aiops}.
+
+Detection establishes that an operational condition warrants attention. Diagnosis explains the condition, while remediation changes the system or transfers the incident to a human operator. The distinction becomes especially important when no intervention is the appropriate response. A transient disturbance may resolve independently, and an incident outside the executor's authority may require escalation even when its cause is understood. Recovery should consequently be assessed through declared service and business behaviour, rather than inferred from the presence of a diagnosis or the successful completion of an administrative command~\cite{qi2026r2act,chen2025aiopslab,beyer2016sre}.
+
+Four properties follow from this separation. Diagnostic correctness concerns the cause inferred from the evidence. Action acceptability concerns whether an intervention is appropriate for the incident. Policy admissibility concerns whether the intervention satisfies operational permissions and preconditions. Effectiveness concerns the observed result after execution. The literature on diagnosis-to-action reasoning and runtime enforcement makes clear why these properties need distinct treatment: a syntactically valid and permitted operation may still address the wrong cause, while a useful kind of repair may be unavailable in the current state~\cite{qi2026r2act,schneider2000policies}.
+
+\section{Observability and Diagnostic Evidence}
+
+\subsection{Logs, metrics, and distributed traces}
+
+Logs record events such as an exception or an application decision. Metrics quantify changes over time, including resource use and error rates. Distributed traces describe how an individual request moves through services and where it spends time. Diagnostic methods use these signals individually or fuse them under different assumptions about collection and representation~\cite{zhang2024microservices}.
+
+Distributed tracing provides the context needed to connect local observations. Dapper propagates trace and span identifiers through shared instrumentation libraries and collects timestamped spans with attention to production overhead and sampling. X-Trace extends context propagation across application and protocol layers, reconstructing task trees from distributed reports. Both approaches demonstrate how relationships that are absent from isolated component logs can be made observable. They also expose the effects of incomplete collection: sampling, lost reports, and partial deployment determine which parts of an execution remain available for analysis~\cite{sigelman2010dapper,fonseca2007xtrace}.
+
+Pivot Tracing develops this idea further by combining dynamic instrumentation with happened-before joins. Measurements can be interpreted in the context of related activity across components, rather than only as aggregates attributed to individual processes. Compared with fixed instrumentation, this offers flexibility in asking diagnostic questions, at a cost that depends on the query and the state propagated with requests. Together, these tracing systems establish that diagnostic evidence is constructed through instrumentation and collection choices. Its quality cannot be separated from those choices~\cite{mace2015pivot}.
+
+Observation consistency presents a related issue. D3S evaluates distributed predicates over reconstructed snapshots, whose reliability depends on the completeness of states and accurate membership information. Waiting for more complete observations can delay a verdict, while incomplete snapshots may lead to either false positives or false negatives. This connects observability with detection and verification: even a correctly implemented decision rule depends on whether its input describes the relevant system state at the relevant time~\cite{liu2008d3s}.
+
+\subsection{Representation and analysis of logs}
+
+The volume and variability of logs make representation an important part of automated analysis. Drain groups messages into templates using a fixed-depth tree and similarity rules, separating recurring event structure from variable values. DeepLog builds on structured log keys to learn normal event sequences and identify unexpected execution patterns. The former addresses parsing; the latter uses the resulting representation for anomaly detection and investigation. Their relationship illustrates how an upstream representation can enable a downstream task without making their evaluation criteria interchangeable~\cite{he2017drain,du2017deeplog}.
+
+Loghub brings together datasets with different recording structures, labels, and analytic tasks. This diversity is useful for evaluating log methods, but also limits comparisons based on a single aggregate score. An entry-level anomaly flag, a session-level label, and a diagnosis of an application failure require different ground truth. Changes in software and logging practices introduce a further difficulty: the representation learned from one period may not remain suitable after an update~\cite{zhu2023loghub}.
+
+Recent LLM approaches address different parts of this problem. LogPrompt uses prompt strategies and structured formats for parsing, anomaly decisions, and interpretation. LogLLM trains an encoder, a representation projector, and a decoder for sequence classification. FlexLog combines a fine-tuned LLM with conventional classifiers, retrieval, and caching to accommodate unstable logs. These approaches differ in their dependence on labelled data, prompt selection, training, and reuse of previous predictions. Their reported results must therefore be read in relation to the particular task and representation being evaluated~\cite{liu2024loganalysis,guan2024logllm,hadadi2025unstable}.
+
+These differences also affect the diagnostic information preserved for later stages. Template extraction or regular-expression preprocessing may remove repetition, but can also remove a target name, configuration value, or other variable detail needed to distinguish causes. Prediction caches introduce assumptions about whether repeated sequences retain the same meaning. Log analysis thus involves a trade-off between compactness, stability, and incident-specific detail. This trade-off remains relevant when logs are prepared as context for a general-purpose instruct model, even though such a model is used differently from a trained anomaly classifier~\cite{he2017drain,guan2024logllm,hadadi2025unstable}.
+
+\subsection{Combining telemetry sources}
+
+Combining telemetry requires matching observations across clocks, service identifiers, and request identifiers. A time-aligned metric can indicate when latency increased, while a trace can show the affected call and a log can supply the associated error. The cost of this alignment and representation adds to collection, storage, and model input costs~\cite{zhang2024microservices,zhang2025aiops}.
+
+Too Many Cooks examines this issue directly through modality ablations. It distinguishes fault classification from root-cause localisation, considers dataset quality, and finds that the contribution of an additional source depends on the method, task, and relevance of the information it supplies. Irrelevant data can reduce performance, and not every method supports every combination of modalities or datasets. RCAEval similarly provides metric-only and multi-source settings in which outcomes vary across methods and faults. These results support task-specific evaluation of evidence availability rather than a general assumption that the richest input is always preferable~\cite{zhang2025toomanycooks,pham2025rcaeval}.
+
+These results motivate a comparison in which the incident and expected outputs stay fixed while the evidence changes. In the logs-only and combined conditions, diagnosis and action scores can then be interpreted alongside the added input size and processing time~\cite{zhang2025toomanycooks,pham2025rcaeval}.
+
+\section{Classical Approaches to Root-Cause Analysis}
+
+\subsection{Dependency graphs and anomaly propagation}
+
+Graph-based diagnosis represents relationships among components or measurements and uses them to interpret propagated symptoms. MonitorRank combines metric similarity, clustering of external factors, and random walks over a call graph to rank candidate sensors. Its use of an approximate anomaly period and a symptom sensor makes the starting evidence explicit. MicroHECL instead traverses a dynamic call graph using propagation directions and detectors associated with response time, errors, and traffic. The two systems share a dependency-oriented view but differ in the anomaly information and traversal logic through which candidate causes are selected~\cite{kim2013rootcause,liu2021microhecl}.
+
+MicroRank extends spectrum-based analysis by comparing normal and abnormal traces to localise latency problems. Its input is a set of observed request paths, so trace sampling and loss affect which executions it can analyse. MonitorRank and MicroHECL start from metric anomalies and use dependency graphs to find possible causes. Both forms of analysis rely on a topology whose edges reflect the observations available to the method~\cite{yu2021microrank,kim2013rootcause,liu2021microhecl}.
+
+\subsection{Causal models and counterfactual reasoning}
+
+Causal approaches seek a stronger interpretation of relationships than anomaly co-occurrence alone. CausalRCA learns a weighted graph over monitoring metrics and uses it to rank likely root causes. RUN combines contextual time-series pretraining with neural Granger causal discovery before graph-based ranking. The assumptions and granularity of these models differ: a service-level root prediction, an anomalous metric, and reconstruction of a causal graph are separate outputs, each requiring its own evaluation~\cite{xin2023causalrca,lin2024granger}.
+
+The broader comparison in How Far Are We examines graph reconstruction and root-cause ranking separately, including random baselines and changes in available onset information. Its findings qualify the conclusions that can be drawn from an individual method's favourable results. Performance depends on the dataset, implementation, and experimental setting, while predictive dependence alone does not determine which operational intervention should be performed. The value of a causal model therefore depends both on its ability to capture useful relationships and on the decision for which those relationships are used~\cite{pham2024causal,xin2023causalrca,lin2024granger}.
+
+Sage connects modelling with intervention by learning service and resource dependencies, evaluating counterfactual changes, and applying resource, scaling, or placement adjustments to improve application tail latency. It provides an important precedent for diagnosis linked to measured action outcomes without an LLM. Its corrective scope follows the resource and deployment behaviour represented by the model, with developer involvement for other causes. This illustrates a broader distinction between a diagnostic model that ranks suspects and a recovery system that selects and evaluates a change~\cite{gan2021sage}.
+
+\subsection{Temporal assumptions and evaluation settings}
+
+The choice of normal and abnormal observation windows can materially affect RCA. BARO combines change-point detection with robust metric scoring and examines both known and estimated onset times. How Far Are We also varies onset information in its comparison of causal methods. These studies show that access to an injected fault's exact start time can create different diagnostic conditions from those encountered when a monitoring rule detects the incident later. Observation timing is therefore part of a method's experimental assumptions~\cite{pham2024baro,pham2024causal}.
+
+Benchmarks provide a way to make such assumptions explicit. Train-Ticket supplies replicated application faults, DeathStarBench characterises end-to-end workloads, and RCAEval associates telemetry with injection procedures and root-cause labels. They support reproducible study of different aspects of failure behaviour, but serve different purposes and expose different output labels. Their results should be compared through fault coverage, workload, telemetry, and diagnostic granularity rather than through numerical rankings detached from those conditions~\cite{zhou2021faults,gan2019deathstar,pham2025rcaeval}.
+
+The same requirements carry into LLM-based diagnosis. The input must preserve the dependencies relevant to the fault, and the evaluator must specify whether the inference concerns an anomalous signal, a component, or an underlying cause~\cite{zhang2024microservices,pham2024causal}.
+
+\section{LLM-Based Diagnosis and Incident Investigation}
+
+\subsection{Incident context and evidence preparation}
+
+LLMs offer a common interface for interpreting heterogeneous incident information and expressing diagnoses or mitigation advice in natural language. Early cloud-incident research by Ahmed and colleagues studies root-cause and mitigation generation from historical incident records, using text-based measures and judgments from incident owners. RCACopilot introduces a more explicit evidence-gathering stage: expert-maintained handlers collect diagnostic information before an LLM predicts a root-cause category and produces an explanation. The difference is significant because model performance depends on how operational knowledge is represented and made available, as well as on the model itself~\cite{ahmed2023mitigation,chen2024rcacopilot}.
+
+Ahmed and colleagues assess generated incident explanations and mitigation advice, whereas RCACopilot scores root-cause categories supported by evidence gathered by its handlers. A correct category can support an investigation while leaving the action open. When comparing these systems, the historical record or handler output is part of the experimental setting~\cite{ahmed2023mitigation,chen2024rcacopilot}.
+
+Recent work increasingly separates evidence construction from reasoning. EviRCA uses deterministic extraction to create compact multimodal evidence cards before read-only LLM analysis. Its component ablations and failure analysis distinguish information that was not surfaced from incorrect interpretation of information that was available. GALA uses service-graph neighbourhoods to guide investigation and produces ranked diagnoses, incident narratives, and recommendations. Both constrain the information space, but at different points: one structures evidence before reasoning, while the other uses dependency structure to guide exploration~\cite{wang2026evirca,tian2026gala}.
+
+A trace can help the model distinguish two failures only when the input preserves the relevant calls and timings. Compact evidence extraction may retain those details while omitting redundant observations. The multimodal and evidence-extraction studies support comparing the resulting decisions together with the size of the input~\cite{zhang2025toomanycooks,wang2026evirca,tian2026gala}.
+
+\subsection{Tool-assisted and workflow-guided investigation}
+
+Agent-based systems extend a single model call with tools, intermediate observations, and feedback. RCAgent provides log and code analysis, observation snapshots, structured-output repair, and feedback within a diagnostic trajectory. Flow-of-Action guides investigation through retrieved or generated standard operating procedures, diagnostic code, and auxiliary agents. These systems make investigation an explicit sequence of operations, allowing the model to acquire information rather than rely entirely on a fixed prompt. They also introduce additional decisions about tool selection, communication, stopping, and recovery from malformed outputs~\cite{wang2023rcagent,pei2025flow}.
+
+The resulting evaluation problem includes both the final diagnosis and the process used to produce it. OpenRCA distinguishes a fully solved diagnostic query from partially correct answer elements over heterogeneous enterprise telemetry. Cloud-OpsBench freezes observations from verified Kubernetes incidents and exposes them through mocked diagnostic tools, separating component/fault correctness, evidence-graph closure, and tool efficiency. Fixed observations improve control over what an agent can discover, while trajectory-level criteria examine whether a correct answer is supported by a sufficiently complete investigation~\cite{xu2025openrca,wang2026cloudops}.
+
+Process studies reveal failure modes that answer-level scores alone can hide. Why Do AI Agents Systematically Fail at Cloud Root Cause Analysis identifies problems involving interpretation, exploration, handoff, and execution state in OpenRCA trajectories. Stalled, Biased, and Confused distinguishes fault location, fault type, combined hypotheses, and propagation-path validity, showing that more elaborate workflows do not consistently improve all outcomes in the studied setting. Between Promise and Pain reports superficial fixes, invalid tools, and unnecessary intervention in evaluations on AIOpsLab. Together, these studies connect diagnostic quality with evidence access and agent behaviour, rather than treating a larger workflow as an automatic improvement~\cite{kim2026aifailures,riddell2026stalled,cornacchia2025promise}.
+
+A first proposal can be scored after a single evaluation of a fixed snapshot. In a tool-assisted investigation, output repair and additional observations change both the information on which the final answer rests and the resources used to obtain it. Comparisons should specify the evidence available at the start, the stopping rule, and which answer is scored~\cite{wang2023rcagent,xu2025openrca,wang2026cloudops}.
+
+\subsection{From diagnosis to recovery proposals}
+
+The transition from diagnosis to intervention requires additional reasoning about actions and state. GALR combines multimodal graph-based localisation with retrieval-grounded recovery planning, assessing recovery plans through overlap with expert action sets. R2Act makes the distinction between localisation and action validity explicit and examines a validity-gated live replay. Its results show that a correct diagnosis can still be followed by an inappropriate recovery choice. These studies establish action selection as a separate evaluation target, with requirements that extend beyond producing a plausible explanation~\cite{zhang2026galr,qi2026r2act}.
+
+R2Act quantifies this difference on a benchmark of 302 Kubernetes incidents. The evaluated retrieval-augmented models achieve service-localisation results of 91.4–99.7\%, while recovery-plan validity ranges from 36.8\% to 60.3\%. These are different measures within a particular controlled benchmark, but their separation demonstrates the practical importance of evaluating the proposed action in addition to the diagnosed component~\cite{qi2026r2act}.
+
+Expert-plan overlap measures agreement with a reference set. Live replay tests what happens under the state and execution conditions of the replay. A plan may agree with the reference and still encounter a missing prerequisite at dispatch. Scoring the diagnosis, the proposed operation, and its execution conditions separately makes that case visible~\cite{zhang2026galr,qi2026r2act}.
+
+This distinction becomes operational in frameworks that expose a live environment to an agent. AIOpsLab provides an agent-cloud interface, workload and fault generation, task evaluators, and action trajectories across detection, localisation, RCA, and mitigation. ITBench extends evaluation across diverse IT automation tasks and uses task-specific outcomes; in its SRE mitigation tasks, success is assessed through alert clearance. These frameworks support end-to-end investigation and action, while also making the definition of success a central part of comparison. Restoring an alert condition and restoring representative business behaviour may coincide, but they are different observations~\cite{chen2025aiopslab,jha2025itbench}.
+
+Once an executor can change a running application, an evaluation must also account for the executor’s permissions, checks, and observations after the change.
+
+\section{Controlled Execution and Recovery Verification}
+
+\subsection{Self-adaptive architectures and operational authority}
+
+Rainbow implements adaptation through probes, architectural models, strategies, and effectors. ENTRUST combines controller and platform evidence with verified models and runtime checks to support an assurance argument. ActivFORMS combines executable verified MAPE models with statistical analysis during operation. In each approach, the controller depends on observations that match the model and on effectors that can apply its decisions~\cite{garlan2004rainbow,calinescu2018assurance,weyns2019activforms}.
+
+For LLM-assisted recovery, this literature supports separating the proposal mechanism from the component authorised to execute a change. The model can suggest an operation, while an external controller checks the target, parameters, permissions, and observable prerequisites. Roles, admissible output schemas, escalation conditions, and audit obligations can also be expressed as a runtime coordination contract. Such a contract makes authority and responsibility explicit; model-based assurance additionally requires evidence that the declared abstractions and implementation correspond to the managed system~\cite{ciancarini2027coordination,calinescu2018assurance,weyns2019activforms}.
+
+AutoTSG extracts elements from troubleshooting guides and synthesises parsers from examples. Its evaluation covers statement classification, constituent extraction, automation coverage, and feedback from engineers. The resulting structured procedures make individual operations available for inspection and revision. The SRE literature similarly links restricted administrative interfaces, idempotence, and audit records to operational control~\cite{shetty2022autotsg,beyer2016sre}.
+
+\subsection{Admission policies and runtime enforcement}
+
+Runtime enforcement supplies a formal account of what action restrictions can establish. Schneider characterises execution monitoring through properties that can be violated by an observed unsafe prefix. Edit Automata extends this setting with suppression and insertion of actions and distinguishes enforcement soundness from transparency. The distinction is operationally important: a monitor can satisfy a policy by intervening aggressively while rejecting behaviour that would otherwise have been useful. Compliance and preserved functionality are therefore complementary concerns~\cite{schneider2000policies,ligatti2005edit}.
+
+Shield Synthesis and Neural Simplex provide stronger examples of independent action control. Shields modify outputs to satisfy selected reactive-system safety properties while limiting interference. Neural Simplex separates an uncertified controller from execution authority and a certified baseline that preserves a recoverable region. Their guarantees depend on formal specifications, observation capabilities, and system models. In a microservice executor, schema and scope checks can apply the same separation of proposal and authority, but their demonstrated properties are those of the implemented operation contract and its available state~\cite{bloem2015shield,phan2020simplex}.
+
+Runtime verification evaluates properties over finite observations, which can yield a satisfied, violated, or inconclusive verdict. Admission concerns whether an operation may run under a declared policy. Outcome verification concerns whether observed behaviour afterwards meets the selected recovery criteria. Both depend on the observations available when the decision is made~\cite{leucker2009verification,liu2008d3s}.
+
+\subsection{Restart, rollback, and compensation}
+
+Recovery actions differ in the state they preserve or reverse. Microreboot studies fine-grained recovery of Java components under state-isolation and resource assumptions. Crash-Only Software considers architectures designed around restarting, including separated persistent state, bounded requests, leases or timeouts, and idempotent retry. Together, these works explain why restart effectiveness depends on application structure and fault persistence. A process restart can clear transient component state while leaving an incorrect persistent configuration or external dependency unchanged~\cite{candea2004microreboot,candea2003crash}.
+
+Rollback imposes additional consistency requirements. The rollback-recovery literature distinguishes consistent internal state, captured nondeterminism, and agreement with outputs already observed outside the system. Sagas addresses long-lived work through transactions paired with semantic compensations, allowing corrective actions whose effects need not reproduce the previous physical database state. Operator Undo combines physical rewind with logical replay of recorded user intent and application-specific consistency predicates. These are different recovery mechanisms, with different requirements for state capture, external effects, and application knowledge~\cite{elnozahy2002rollback,garciamolina1987sagas,brown2003undo}.
+
+Restoring a deployment revision or configuration changes the administrative state. An accepted order or issued payment may require separate compensation, and a replay requires enough recorded state to reproduce the relevant effects. A recovery test must therefore specify what an operation reverses and examine the resulting business state~\cite{candea2003crash,garciamolina1987sagas,brown2003undo,beyer2016sre}.
+
+\subsection{Verification, escalation, and bounded automation}
+
+Recent LLM systems combine these control ideas with operational agents. E2E-REME executes generated playbooks in the MicroRemed environment and verifies recovery, using simulated execution feedback and unsafe-action penalties during training. STRATUS coordinates read-only detection and diagnosis, mitigation, and undo through a deterministic state machine. Its transactional non-regression specification concerns committed or aborted observable endpoints under assumptions including exclusive writers, exact undo, and bounded transactions. Compared with recovery-plan matching, these systems assess a substantially larger part of the operational loop~\cite{zhang2026reme,chen2025stratus}.
+
+Training with execution feedback can alter the proposals themselves. Undo and retry alter the response after a proposal is executed. STRATUS reports different component effects in AIOpsLab and ITBench, where fault persistence and scoring differ. A comparison that holds proposals fixed can examine execution controls without conflating them with improvements to the proposal generator~\cite{zhang2026reme,chen2025stratus,jha2025itbench}.
+
+Escalation provides a response when automated authority or reliable action is unavailable. Selective-classification research describes the associated coverage–error trade-off: rejecting more cases changes both the error among retained decisions and the fraction of cases handled automatically. This offers a useful perspective on recovery policies, where preventing intervention in every case would provide little operational utility. Appropriate abstention, false rejection, and escalation despite an available recovery therefore need separate consideration~\cite{geifman2017selection}.
+
+Confidence thresholds require a further distinction. Calibration research evaluates the relationship between predictive confidence and correctness, including adjustments to classifier logits using held-out data. A generative model's stated confidence or sampling temperature has a different meaning. Thresholds established in another task cannot be assumed to determine when an operational proposal is appropriate. Scope violations, unavailable prerequisites, and failed outcome checks provide independently observable escalation conditions, while confidence-based decisions require their own evidence~\cite{guo2017calibration,geifman2017selection}.
+
+\section{Evaluation and Positioning of Related Work}
+
+\subsection{Fault models and operational outcomes}
+
+Controlled fault injection connects an incident's known cause with its observable effects and the response of a diagnostic or recovery system. Chaos Engineering begins with measurable steady-state behaviour and examines the effect of a controlled perturbation. Lineage-driven fault injection uses successful outcomes and dependency information to guide the exploration of failure combinations. These approaches provide complementary ways to state an experimental hypothesis and fault space, with the strength of the conclusions bounded by the behaviours and failures actually represented~\cite{basiri2016chaos,alvaro2015lineage}.
+
+Yuan and colleagues’ production-failure study motivates targeted checks of error-handling paths. Filibuster injects RPC failures into passing functional tests and checks conditional assertions. In a recovery experiment, these approaches support declaring which application functions should remain available and what observations count as recovery~\cite{yuan2014failures,meiklejohn2021filibuster}.
+
+Benchmark design also influences which actions appear effective. A restart can remove a transient injector, whereas a persistent configuration error may survive it. An alert can disappear without all business functions recovering, and a transient incident may resolve without intervention. STRATUS's benchmark-dependent component results and ITBench's task-specific outcome definitions make these differences concrete. Reported recovery rates must therefore be interpreted in relation to fault persistence, observation criteria, and the interventions available in the environment~\cite{chen2025stratus,jha2025itbench}.
+
+Train-Ticket, DeathStarBench, RCAEval, OpenRCA, and live agent benchmarks differ in application, workload, fault mechanism, and diagnostic output. Some evaluations also share environments or artefacts. A cross-study comparison should therefore give the workload, fault coverage, and endpoint and account for shared experimental settings~\cite{zhou2021faults,gan2019deathstar,pham2025rcaeval,xu2025openrca,chen2025aiopslab}.
+
+\subsection{Comparison of closely related systems}
+
+Table~\ref{tab:related-work} compares the stage each system evaluates and the evidence it uses to judge success.
+
+\begingroup\small\singlespacing
+\setlength{\LTpre}{0.5em}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{.28\textwidth}>{\raggedright\arraybackslash}p{.25\textwidth}>{\raggedright\arraybackslash}p{\dimexpr.47\textwidth-4\tabcolsep\relax}@{}}
+\caption{Diagnostic and operational scope of closely related work.}\label{tab:related-work}\\
+\toprule
+System or family & Main role & Action handling and evaluation focus \\
+\midrule
+\endfirsthead
+\toprule
+System or family & Main role & Action handling and evaluation focus \\
+\midrule
+\endhead
+\midrule
+\endfoot
+\bottomrule
+\endlastfoot
+
+RCACopilot / OpenRCA~\cite{chen2024rcacopilot,xu2025openrca} & Evidence-supported cloud diagnosis & Root-cause categories or complete diagnostic answers \\[.35em]
+RCAgent / Flow-of-Action~\cite{wang2023rcagent,pei2025flow} & Tool-assisted investigation & Diagnostic trajectories, structured outputs, and workflow behaviour \\[.35em]
+EviRCA / GALA~\cite{wang2026evirca,tian2026gala} & Structured or graph-guided evidence use & Diagnostic answers and grounded reports; GALA also produces recommendations \\[.35em]
+GALR~\cite{zhang2026galr} & Localisation and recovery planning & Offline comparison with expert action sets \\[.35em]
+R2Act~\cite{qi2026r2act} & Diagnosis-to-action evaluation & Incident-specific action validity and validity-gated live replay \\[.35em]
+Sage~\cite{gan2021sage} & Model-based performance debugging & Resource and deployment changes assessed through application QoS \\[.35em]
+AIOpsLab / ITBench~\cite{chen2025aiopslab,jha2025itbench} & Live operational evaluation & Task-specific diagnosis and mitigation outcomes, action traces, and costs \\[.35em]
+E2E-REME~\cite{zhang2026reme} & Trained remediation with execution feedback & Generated playbooks and verified recovery in the MicroRemed environment \\[.35em]
+STRATUS~\cite{chen2025stratus} & Deterministic orchestration of operational agents & Mitigation, undo/retry, and transactional non-regression at observable endpoints \\[.35em]
+\end{longtable}
+\endgroup
+
+EviRCA and GALA organise evidence for diagnosis, while tools in RCAgent let an agent obtain new observations. GALR measures agreement with expert actions, and R2Act tests action validity and replays eligible plans. Sage, E2E-REME, and STRATUS execute changes through different controls. The latter results depend on the interventions available to the executor and the criteria applied to their outcomes~\cite{wang2026evirca,tian2026gala,wang2023rcagent,zhang2026galr,qi2026r2act,gan2021sage,zhang2026reme,chen2025stratus}.
+
+A correct root-cause category or a complete diagnostic answer supports one kind of claim. Expert agreement, alert clearance, and stable business recovery support others. Across evaluations, distinguish changes to the proposal generator, such as training with execution feedback, from changes to the executor, such as admission checks or rollback~\cite{chen2024rcacopilot,xu2025openrca,zhang2026galr,jha2025itbench,zhang2026reme,chen2025stratus}.
+
+\subsection{Research position}
+
+Modality ablations test what added observations contribute. Frozen observations support controlled comparisons of diagnostic tools. Deterministic orchestration lets a study examine execution, verification, and undo. These precedents inform the two linked experiments in this project~\cite{zhang2025toomanycooks,wang2026cloudops,chen2025stratus}.
+
+The companion study examines incident detection and the relationship between available telemetry and LLM-generated diagnoses and action proposals. Its emphasis is on the additional diagnostic value and operational cost of evidence, including whether an improved component diagnosis is accompanied by a more appropriate proposed action. This thesis examines the effect of deterministic admission and post-execution verification on those proposals. It considers both the interventions prevented and the opportunities lost through rejection, together with observed recovery, harm, and escalation. The distinction between these questions follows the separation of diagnosis, action validity, and execution outcomes established by the reviewed work~\cite{qi2026r2act,zhang2025toomanycooks,wang2026evirca,chen2025stratus}.
+
+The versioned handoff links the evidence and first proposal to the later admission decision and recorded application behaviour. This allows different errors to be counted at the stage where they occur, including missing evidence, a wrong diagnosis, an unsuitable action, or ineffective execution~\cite{wang2026evirca,qi2026r2act,leucker2009verification,meiklejohn2021filibuster}.
+
+\section{Chapter Summary}
+
+Prior studies assess plan agreement, action validity, or live mitigation. The proposed experiment holds the first proposal and incident state fixed while changing admission and verification. It scores rejected and admitted proposals against independent labels and measures recovery with end-to-end order behaviour.

@@ -1,0 +1,98 @@
+\chapter{Evaluation and Discussion}
+\label{ch:evaluation}
+
+\section{Pilot Protocol}
+
+The shared testbed was exercised in four exploratory fault trials. The manual configuration trial F4 ran separately. An 80-second baseline preceded the three timed trials in the order F2, F10, and F8. These three trials shared the same application processes and database relay, with a different stocked SKU per phase. The client issued one order every four seconds using a fresh order ID. The client latency includes the local port forward.
+
+During the 80-second baseline, all 20 receipts were valid and the median client latency was 58.55~ms, including a first request of 493.4~ms. The latency condition reached the pending state once and no alert fired. This duration is too short to estimate a false-alert rate. The four trials recorded alert and request behaviour without model inference or automated response.
+
+\section{F4: Incorrect Inventory URL}
+
+The order service's dependency configuration was temporarily changed from the inventory service address to a local port where no inventory service was listening. The client paused during rollout and restoration. Every sampled order failed during the faulty configuration, while every sampled order before the change and after restoration succeeded (Table~\ref{tab:f4}). The first failed order was retried with the same ID after restoration, yielding 43 requests across 42 distinct IDs.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{F4 order responses by sampled deployment phase.}
+\label{tab:f4}
+\begin{tabularx}{\textwidth}{@{}Yrrr@{}}
+\toprule
+Phase & Requests & HTTP 201 & HTTP 503 \\
+\midrule
+Before the change & 12 & 12 & 0 \\
+Faulty configuration active & 18 & 0 & 18 \\
+Original configuration restored & 13 & 13 & 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Readiness returned \texttt{UP} in the same second as the first two failures. The next 17 recorded scrapes per service succeeded before the restoration request. For the first failed order, the OpenSearch warning named the reservation operation and reported a resource access error. The Jaeger span with the same trace identifier showed a connection refusal and the incorrect destination (Figure~\ref{fig:f4-span}). This link shows which evidence distinguished the underlying dependency error from the general warning.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f4-jaeger-failed-order.pdf}
+\caption{F4 reservation span for trace \texttt{14c3a48}. Jaeger identifies the refused connection and its destination.}
+\label{fig:f4-span}
+\end{figure}
+
+The Prometheus rules were enabled after F4 and before the timed trials. Evaluated retrospectively, the order-error expression first returned a positive increase 15 seconds after the F4 change request and did so again at the next five-second evaluation. The result confirms that the archived counter recorded the failures. A live F4 firing delay remains to be measured.
+
+\section{F2, F10, and F8: Timed Perturbations}
+
+The temporary agent applied each perturbation for approximately 45 seconds. A request falls inside the active fault if it started between the recorded activation and release. Table~\ref{tab:pilot} reports response and latency results in those intervals. Alert delay is measured from the fault request to the first firing sample of the relevant rule. The latency column is the client median and includes unsuccessful requests. The Prometheus latency condition instead measures mean server duration over successful orders.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Responses during the timed trials and first qualifying alert delays.}
+\label{tab:pilot}
+\begin{tabularx}{\textwidth}{@{}Yrrrr@{}}
+\toprule
+Fault & HTTP 201 & HTTP 503 & Median (ms) & Alert delay (s) \\
+\midrule
+F2 Heap pressure & 11 & 0 & 51.3 & 13.7 \\
+F10 Reply delay & 11 & 0 & 1,064.0 & 18.7 \\
+F8 Path loss & 0 & 11 & 4,028.9 & 23.7 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{F2: Heap Pressure}
+
+The injector retained 160~MiB of arrays and created short-lived allocations in the inventory JVM. The sampled heap peaked at 221.0~MiB, and the garbage-collection pause counter increased by 54 between the first and last scrapes inside the perturbation. Figure~\ref{fig:f2-heap} shows the increase and release. The heap rule fired while all 11 sampled orders completed. The selected order trace showed the usual reservation and payment path. JVM metrics supplied the clearest direct evidence of the heap event in this trial.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f2-grafana.pdf}
+\caption{F2 inventory heap rises during injection. The agent released the arrays and requested garbage collection at the end of the perturbation.}
+\label{fig:f2-heap}
+\end{figure}
+
+\subsection{F10: Database Reply Delay}
+
+The relay added 200~ms per database reply chunk. The successful-order latency rule fired while all sampled orders were still completing. In the example trace, the inventory reservation accounted for 1.05 seconds of a 1.07-second order, with about 418~ms in the SQL insert (Figure~\ref{fig:f10-trace}). A later reservation took 7.1~ms. The client median fell from 1,064~ms during the fault to 35.8~ms over 19 subsequent orders. The metric identified the performance change and the spans located the slow work.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f10-jaeger.pdf}
+\caption{F10 Jaeger trace \texttt{b3c26fd}. The database operations account for most of the slow reservation.}
+\label{fig:f10-trace}
+\end{figure}
+
+\subsection{F8: Loss of the Inventory-to-Database Path}
+
+The relay discarded traffic between inventory and PostgreSQL. All 11 orders failed with HTTP 503. At the independent check all four application and database pods were ready, and PostgreSQL answered a query that bypassed the relay. The caller logged a reservation warning similar to F4. In F8, the request reached inventory, where the database span recorded an I/O failure after about five seconds. The caller had already returned an error after about four seconds. The shared trace identifier links the caller and inventory log records (Figure~\ref{fig:f8-logs}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{f8-opensearch.pdf}
+\caption{F8 correlated OpenSearch records for trace \texttt{574a2f4}. A trace identifier links the caller warning and the inventory database error.}
+\label{fig:f8-logs}
+\end{figure}
+
+The order error rule first fired 23.7 seconds after the F8 request. The relay resumed forwarding at 45.3 seconds. The first successful receipt arrived 2.17 seconds after release, and that request took 1,472.4~ms. The slow-order rule fired at 58.7 seconds while the error rule was still firing. The two firings therefore describe different symptoms of the same incident, which contributes one detection to the sensitivity calculation.
+
+\section{Interpretation and Limits}
+
+All 88 scrapes per service succeeded during the baseline and timed trials. The 99 valid receipts matched 99 persisted reservations, and the 11 failed orders reserved no stock. F4 and F8 illustrate what aggregate availability checks leave unresolved. Both faults produced a caller-side reservation warning, yet the failing F4 span ended at the configured destination and the F8 trace extended to the database I/O failure in inventory.
+
+Each fault was exercised once, and the three timed trials shared a connection pool. Separate SKUs isolated stock state while connections and metric windows could carry over. The pilots establish which evidence the testbed can collect. Repeated trials, a live F4 rule check, and longer healthy observation are needed to measure alert performance. The paired model comparison will determine whether the differences visible in the telemetry change the model’s decisions.

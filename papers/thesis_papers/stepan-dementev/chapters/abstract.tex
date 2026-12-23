@@ -1,0 +1,11 @@
+\chapter*{Abstract}
+\markboth{Abstract}{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+A large language model can propose a plausible repair that the current service configuration makes inadmissible. This thesis specifies deterministic checks on proposed operations and a verifier that assesses recovery using sustained order completion, latency, readiness, and reservation integrity.
+
+Four exploratory trials were conducted on a three-service Kubernetes testbed backed by PostgreSQL. An incorrect dependency URL caused 18 failed orders, and a database-path interruption caused 11. Infrastructure checks continued to pass. Orders still completed during heap pressure and injected reply delays. The median client latency during the reply delay was 1,064~ms, compared with 58.55~ms during the preceding healthy baseline.
+
+The planned study comprises 160 episodes in 40 matched sets. Each set compares bounded dispatch, dispatch with state-dependent admission, and admission with active verification against a no-intervention control. Using the same passive monitoring in all four conditions will allow the study to compare policy effects with recovery after fault release or ordinary Kubernetes restarts.
+
+\noindent\textbf{Keywords} microservices, recovery policy, large language models, fault injection, runtime verification

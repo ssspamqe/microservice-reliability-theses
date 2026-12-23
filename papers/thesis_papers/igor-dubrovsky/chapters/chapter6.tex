@@ -1,0 +1,6 @@
+\chapter{Conclusion}
+\label{ch:conclusion}
+
+The pilot trials showed that order errors alone could not distinguish the wrong dependency URL in F4 from the database-path failure in F8. Traces separated the two by locating the refusal at the configured destination in F4 and the database I/O failure in inventory in F8. In the timed trials, heap pressure and reply delays triggered alerts while orders continued to complete. F8 produced both an order error alert and a later latency alert. Its two firings belong to one detected episode.
+
+The main study will repeat the faults, measure the order error rule live on F4, and observe a longer healthy baseline. The 40 saved snapshots will each be evaluated with logs alone and with logs plus metrics and traces. Scoring fault type, component, and first action separately will show where added evidence changes the model’s decisions and what it costs in input size and inference time.

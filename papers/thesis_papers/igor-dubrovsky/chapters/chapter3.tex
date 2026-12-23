@@ -1,0 +1,62 @@
+\chapter{Methodology}
+\label{ch:methodology}
+
+\section{Faults and Experimental Units}
+
+Before each trial, the workload should produce valid receipts at stable latency and maintain consistent inventory records. Fault injection then changes a known part of the system, following the steady-state approach of chaos engineering~\cite{basiri2016chaos}. Table~\ref{tab:scenarios} lists the four faults and the expected diagnostic evidence. F4 and F8 share the order error rule because both can produce HTTP 503 at the entry point. Appendix~\ref{app:fault-catalogue} describes the full candidate set.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Core faults and expected evidence for detection and diagnosis.}
+\label{tab:scenarios}
+\begin{tabularx}{\textwidth}{@{}lYY@{}}
+\toprule
+ID & Fault & Expected evidence \\
+\midrule
+F2 & Bounded heap pressure in inventory. & Heap threshold and garbage-collection activity. Orders may continue completing. \\[.35em]
+F4 & Incorrect inventory URL in the order service. & Order errors and a refused reservation call to the configured endpoint. \\[.35em]
+F8 & Lost connectivity from inventory to PostgreSQL. & Order errors and JDBC failures while the database remains reachable independently. \\[.35em]
+F10 & Temporary delay on PostgreSQL replies to inventory. & Slow successful orders and extended database spans. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ten separately reset runs of each fault will yield 40 incident snapshots. Detection is scored per incident. The inference comparison pairs two evaluations of the same snapshot, for 80 evaluations in total. The capture procedure includes incidents with late or absent alerts in that comparison.
+
+\section{Detection Protocol and Measures}
+
+The fault request defines time zero. The run log records activation and release separately, including rollout completion for F4. The capture window is $[-60,+60]$ seconds. A new qualifying alert counts as a detection when it first enters the firing state in $[0,+60]$ seconds. Additional firings are attributed to the same episode when supported by the evidence. A pending sample records that the condition holds before the hold time has elapsed. Firings after the deadline are recorded as late, and all incidents retain their snapshot and place in the sensitivity denominator.
+
+\begin{itemize}
+\item \textbf{Detection sensitivity.} Divide episodes with a new qualifying firing by all injected episodes. Report both counts for each scenario.
+\item \textbf{False-alert rate.} Count new alert firings per hour of healthy exposure. Report the duration and use independent workload and fault records to identify healthy intervals.
+\item \textbf{Detection delay.} Measure elapsed time from the fault request to the first qualifying firing in detected episodes. Report activation times separately so rollout and monitoring delays remain interpretable.
+\end{itemize}
+
+The pilot rules and thresholds will be checked against longer healthy observations and repeated fault runs, then fixed before the main collection. Each run will record its workload and fault seeds, reset results, alert status, and evidence completeness. A predeclared rule will govern repeats after infrastructure failures. Run and inference failures will be recorded with their denominators.
+
+\section{Paired Evidence Comparison}
+
+Both conditions use application logs from the same capture window. The logs-only condition (L) uses those logs alone. The combined condition (L+M+T) adds metrics and distributed traces. The local model, prompt, output schema, decoding configuration, and task will be fixed across conditions. The run record will specify model version, weights, quantisation, and hardware. Where the model runtime supports seeding, both members of a pair will use the same seed. The response specifies a fault type, a root-cause component, and one proposed action from the common catalogue.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Planned measurements for the two research questions.}
+\label{tab:questions}
+\begin{tabularx}{\textwidth}{@{}lYY@{}}
+\toprule
+Question & Comparison & Endpoints \\
+\midrule
+RQ1 & Rule behaviour for injected incidents and healthy observation periods. & Sensitivity, false alerts per healthy hour, and delay to first qualifying firing. \\[.35em]
+RQ2 & L versus L+M+T on each saved incident snapshot. & Fault type and component accuracy, first-action acceptability, input size, and inference latency. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Fault and component labels will be based on the injected perturbation. Acceptable actions will be specified independently of the model before the main runs, with attention to the incident state. In a healthy F2 episode, \texttt{no\_action} can be appropriate. F4 may warrant a known-good configuration rollback while the invalid URL remains active. Persistent F8 can warrant escalation, while F10 can warrant observation through the transient delay. The evaluator will score fault type and component separately, then check whether the first proposal belongs to the acceptable-action set. It will record output-schema failures separately. Operational admissibility and recovery are measured in the companion study.
+
+\section{Handoff and Analysis}
+
+For each source episode, the handoff will contain the first full-evidence proposal, the versioned snapshot and run identifiers, capture times, and alert status. A timely firing makes the saved proposal eligible for replay in the companion study at $+90$ seconds. Late and missed alerts cause no replay and remain in the offline comparison. This scheduled replay separates model inference latency from the companion study's dispatch clock.
+
+For each scenario, the analysis will report the number of detections, the eligible episodes, and the differences between paired inference outcomes. It will report input size and inference latency alongside those differences. Ten repetitions estimate variability within each fault. Conclusions are limited to the four faults, the local deployment, and the chosen model. Fixing the thresholds and labels before collection reduces scope for post-hoc decisions. The reset checks address carry-over from shared processes observed in the pilot workload.

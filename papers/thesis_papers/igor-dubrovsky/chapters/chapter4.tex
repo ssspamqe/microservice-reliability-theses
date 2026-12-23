@@ -1,0 +1,111 @@
+\chapter{Implementation}
+\label{ch:implementation}
+
+\section{Order-Processing Testbed}
+
+The shared testbed is an order-processing application running in the \texttt{testbed} namespace of a dedicated local Minikube profile. The deployment script creates the profile with the Docker driver and runtime. Each of the three application services is an independently built Java~25 and Spring Boot~4 application with its own Gradle Wrapper, Dockerfile, and Kubernetes deployment. The deployment uses Kubernetes Services for communication within the cluster and local port forwarding for the pilot workload and dashboards.
+
+Table~\ref{tab:testbed-services} lists the services defined by the testbed deployment.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Services in the testbed and their responsibilities.}
+\label{tab:testbed-services}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Kubernetes service & Responsibility \\
+\midrule
+\texttt{order-service} & Accepts \texttt{POST /orders} and coordinates stock reservation and payment. \\
+\texttt{inventory-service} & Checks stock and reserves units for an order. \\
+\texttt{payment-service} & Simulates a payment and derives a stable payment identifier from the order ID. \\
+\texttt{postgres} & Persists stock balances and inventory reservations. \\
+\texttt{prometheus} & Scrapes application metrics and evaluates alert rules. \\
+\texttt{grafana} & Queries Prometheus and displays the testbed dashboards. \\
+\texttt{otel-collector} & Receives OpenTelemetry logs and traces and forwards them to OpenSearch and Jaeger, respectively. \\
+\texttt{opensearch} & Indexes application logs in \texttt{testbed-logs}. \\
+\texttt{opensearch-dashboards} & Provides the Discover interface for filtering and inspecting indexed logs. \\
+\texttt{jaeger} & Stores distributed traces in memory and displays the service and database spans for a request. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering\small\singlespacing
+\setlength{\unitlength}{1pt}
+\begin{picture}(360,128)
+  \put(180,117){\makebox(0,0){\fbox{Order client}}}
+  \put(180,107){\vector(0,-1){12}}
+  \put(188,101){\makebox(0,0)[l]{\texttt{POST /orders}}}
+  \put(180,85){\makebox(0,0){\fbox{Order service}}}
+  \put(163,76){\vector(-3,-1){60}}
+  \put(197,76){\vector(3,-1){60}}
+  \put(90,78){\makebox(0,0){1. Reserve stock}}
+  \put(270,78){\makebox(0,0){2. Simulate payment}}
+  \put(94,47){\makebox(0,0){\fbox{Inventory service}}}
+  \put(266,47){\makebox(0,0){\fbox{Payment service}}}
+  \put(94,37){\vector(0,-1){17}}
+  \put(102,29){\makebox(0,0)[l]{JDBC}}
+  \put(94,10){\makebox(0,0){\fbox{PostgreSQL}}}
+\end{picture}
+\caption{Request path. The order service calls payment after a successful reservation.}
+\label{fig:order-path}
+\end{figure}
+\FloatBarrier
+
+In Figure~\ref{fig:order-path}, inventory commits the stock deduction and reservation in PostgreSQL before the order service calls payment. Table~\ref{tab:order-fields} describes the fields used to place the order, update stock, and check the receipt.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Order request, inventory, and receipt fields.}
+\label{tab:order-fields}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Field & Meaning and use \\
+\midrule
+\texttt{orderId} & Client-generated universally unique identifier (UUID) for one logical order. Inventory stores it as \texttt{order\_id} and uses it to find a prior reservation on retry. \\
+\texttt{sku} & Stock keeping unit, such as \texttt{SKU-1}. This code identifies the stock item and can be shared by many orders. \\
+\texttt{quantity} & Positive integer number of units requested from the selected SKU. \\
+\texttt{available} & Unreserved units for a SKU in PostgreSQL. A new reservation deducts \texttt{quantity} when enough units are available. \\
+\texttt{reservationId} & Identifier returned by inventory for a successful reservation. The testbed uses the same UUID as \texttt{orderId}. \\
+\texttt{paymentId} & Identifier returned by the payment simulator. It also equals \texttt{orderId}. \\
+\texttt{status} & Receipt field set to \texttt{COMPLETED} after the order service validates both downstream receipts. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+For example, an order for \texttt{SKU-1} with \texttt{quantity} set to 2 reserves two units if stock is available. If payment fails after that reservation commits, the client can send the same \texttt{orderId}, \texttt{sku}, and \texttt{quantity} again. Inventory returns the existing reservation without a second stock deduction. Reusing the order ID with a different SKU or quantity returns HTTP~409.
+
+The client accepts an order as complete when it receives HTTP~201, \texttt{status} set to \texttt{COMPLETED}, and both receipt IDs equal to the original \texttt{orderId}. HTTP~400 denotes an invalid request. HTTP~409 covers unavailable stock or a conflicting retry. HTTP~503 can indicate an unavailable dependency or an invalid downstream receipt even while service readiness passes.
+
+\section{Telemetry and Fault Control}
+
+Prometheus scrapes HTTP, JVM, and process metrics from Spring Boot Actuator every five seconds and evaluates the pilot rules on the same cadence. The Grafana dashboards show order rates, request latency, heap usage, and scrape status. The OpenTelemetry Java agent instruments the three application services and sends their traces and logs to the Collector. The \texttt{traceId} identifies a distributed request trace across services. The \texttt{spanId} identifies an individual operation within that trace, such as a reservation call or a database query. An HTTP retry can have its own trace while retaining the same \texttt{orderId}. Logs emitted during an active span carry both telemetry identifiers for joining OpenSearch records to Jaeger spans. The evidence archive retains selected spans and log records for analysis after the run.
+
+In the timed request log, \texttt{phase} labels the baseline or fault phase. The \texttt{order\_id} column identifies the order and joins receipts to database reservations. The \texttt{trace\_id} column locates the trace for that request. The \texttt{http} column records the HTTP response code, \texttt{receipt\_valid} records whether the response met the completion checks, and \texttt{elapsed\_ms} is the client-observed duration in milliseconds.
+
+\begin{table}[htbp]
+\centering\small\singlespacing
+\caption{Prometheus alert conditions used in the timed pilot trials.}
+\label{tab:alerts}
+\begin{tabularx}{\textwidth}{@{}lYr@{}}
+\toprule
+Scenario & Condition & Hold time \\
+\midrule
+F2 & Inventory heap usage above 200~MiB. & 10~s \\
+F4, F8 & Positive increase in order HTTP 5xx responses over 30~s. & 5~s \\
+F10 & Mean duration of HTTP 201 orders above 300~ms over 20~s. & 5~s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A rule enters the firing state after its condition holds for the configured interval in Table~\ref{tab:alerts}. The recorded detection time is the first firing sample associated with the episode. F4 and F8 can both produce order-server errors, so traces or logs are needed to distinguish the failing links. The rules were installed after the F4 trial.
+
+F4 was applied through a temporary change to the inventory URL in the order service's deployment. For F2, F10, and F8, a temporary Java agent and database relay ran in the inventory instance. The relay was present during both the healthy baseline and the three fault phases. The agent produced bounded heap pressure or changed relay behaviour for approximately 45 seconds. The normal service images and deployment manifests exclude the pilot injector. Independent PostgreSQL queries, pod checks, and reservation reconciliation establish which parts of the application remained functional during the perturbations.
+
+\section{Proposed Evidence and Proposal Pipeline}
+
+For each run, the planned capture pipeline will record the run identifier, fault request, activation and release times, evidence window, and alert status in a versioned manifest. It will retain logs, metric samples, and request spans for both timely detections and missed alerts. The evaluation records contain the alert status and reference labels. Both model conditions receive the same task instructions and their assigned evidence.
+
+The archive uses the order identifier to link receipts to reservations and the trace identifier to join service logs to spans. These joins allow a reviewer to follow one order through inventory, PostgreSQL, and payment before assembling an input. Readiness and scrape status show whether components can be observed. Request counters, heap measurements, and span durations describe application and resource behaviour within the capture window.
+
+The shared catalogue covers restart, configuration or version rollback, fallback, feature-flag changes, scaling, non-intervention, and escalation. Each model response specifies one of these actions and its required parameters. The offline evaluation will retain and score the first response alongside its evidence. Chapter~\ref{ch:evaluation} uses the archived pilot telemetry to show what each evidence source contributes before the model and prompt are fixed for the main study.

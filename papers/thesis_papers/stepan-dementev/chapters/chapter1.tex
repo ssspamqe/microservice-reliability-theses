@@ -1,0 +1,30 @@
+\chapter{Introduction}
+
+\section{Background}
+
+A recovery proposal can identify the correct service and still recommend an unavailable rollback. After a successful rollback command, the operator must check whether the application can complete requests again. An executor that acts on proposals from a large language model (LLM) therefore needs evidence about the state before execution and the behaviour afterwards.
+
+GALR assesses recovery plans against expert playbooks~\cite{zhang2026galr}. Wiesinger et al. use execution feedback in a Kubernetes self-healing loop~\cite{wiesinger2026selfhealing}, while the R2Act benchmark reports higher performance on service localisation than on valid action selection~\cite{qi2026r2act}. These studies address decisions at different points in the recovery process. The distinction follows the monitoring, analysis, planning, and execution stages of autonomic computing~\cite{kephart2003autonomic}. Here, the model proposes an action, a deterministic policy checks its admissibility, and a verifier measures the resulting service behaviour.
+
+\section{Research Problem}
+
+The study distinguishes policy admissibility, independent action acceptability, and observed recovery. A state check can establish that a previous configuration exists and that the executor may restore it. Independent reviewers judge whether that operation suits the incident. The workload provides a separate measure of whether requests recover after the action. This separation also makes false rejection measurable when a policy blocks an independently acceptable proposal.
+
+The research problem is to estimate what state-dependent checking and active outcome verification each contribute when they act on the same saved proposals. A runtime coordination contract, adapted from Ciancarini~\cite{ciancarini2027coordination}, defines which decisions belong to the model, the executor, and the operator. It specifies the accepted input, recorded decisions, and conditions for escalation. The evaluation concerns the concrete policy implemented in the testbed.
+
+\section{Aim and Research Questions}
+
+The aim is to measure how deterministic admission and post-action verification affect recovery decisions and outcomes in four microservice fault scenarios.
+
+\begin{enumerate}
+\item \textbf{RQ1.} Which independently labelled unacceptable recovery proposals does deterministic pre-execution validation block or miss, and how often does it reject an acceptable proposal?
+\item \textbf{RQ2.} What effect does adding post-execution verification have on stable recovery, observed harm, time spent in a degraded state, and escalation?
+\end{enumerate}
+
+Each matched set uses four separately reset incidents and identical passive monitoring. The no-intervention condition captures recovery after fault release and ordinary Kubernetes behaviour. The other conditions replay the same proposal after a timely alert, adding state-dependent checks and then active verification. The fault injections follow the practice of perturbing a workload with measurable steady-state behaviour~\cite{basiri2016chaos}.
+
+\section{Contribution and Scope}
+
+The contribution is a bounded recovery-policy design and a comparison that links each admission decision to an independent action label and to the application's subsequent behaviour. Offline rule ablation will identify redundant checks and checks that uniquely prevent an unacceptable proposal. A separate set of deliberately invalid or infeasible proposals will exercise the checks directly. The pilot trials establish the behaviour of the instrumented testbed. The main comparison will measure policy effects across repetitions of the four faults with one local model.
+
+Chapter~\ref{ch:literature} reviews diagnosis and recovery research. Chapter~\ref{ch:methodology} gives the comparison conditions and scoring rules, and Chapter~\ref{ch:implementation} describes the testbed and recovery-policy design. Chapter~\ref{ch:evaluation} reports the pilot results. Chapter~\ref{ch:conclusion} summarises their implications for the main study.

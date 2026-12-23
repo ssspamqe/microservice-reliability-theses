@@ -1,0 +1,30 @@
+\chapter{Introduction}
+
+\section{Background}
+
+A failed order can produce the same caller warning when the dependency address is wrong or a downstream database connection has failed. The caller may remain ready to receive traffic in both cases. Localisation requires tracing the symptom from the reporting service to the underlying component. Surveys of AIOps and failure diagnosis distinguish detection, localisation, and remediation, and relate these tasks to logs, metrics, and traces~\cite{zhang2025aiops,zhang2024microservices}.
+
+The three telemetry sources answer different questions. A log records an application event, a metric shows how a measurement changes over time, and a distributed trace shows which calls a request made and where it spent time. MHAR packages observations into auditable incident evidence, while GALA uses service dependencies to guide investigation~\cite{spadeto2026mhar,tian2026gala}. Additional evidence may expose a failing call or a resource bottleneck, and it increases the amount of information the model must process. R2Act also reports a gap between identifying the faulty service and selecting a valid recovery action~\cite{qi2026r2act}. This motivates scoring the first proposed action separately from the diagnosis.
+
+\section{Research Problem}
+
+The proposed study asks whether fixed alert rules detect four selected faults in time and whether adding metrics and traces changes the model's first response. Existing studies use different evidence collections and output criteria~\cite{spadeto2026mhar,tian2026gala,zhang2025aiops,zhang2024microservices}. The paired comparison in this thesis holds the incident, model, task, and logs constant. It measures the joint contribution of metrics and traces, together with the cost of providing them.
+
+A proposal is assessed against an independently specified set of acceptable actions for the incident state. The companion thesis uses the saved proposals to study operational admissibility, action execution, and recovery. The handoff allows the two studies to use the same source observations while applying different outcome measures.
+
+\section{Aim and Research Questions}
+
+The aim is to evaluate rule-based detection and the effect of added telemetry on diagnostic and action decisions in a bounded microservice testbed.
+
+\begin{enumerate}
+\item \textbf{RQ1.} How effectively do pre-specified alert rules detect the selected faults in terms of sensitivity, false alerts per healthy hour, and delay to the first qualifying firing?
+\item \textbf{RQ2.} How does adding metrics and traces to the same logs affect fault-type accuracy, component accuracy, and the acceptability of the model's first recovery proposal?
+\end{enumerate}
+
+The study uses controlled fault injection and a measurable healthy workload~\cite{basiri2016chaos}. Rules will be calibrated on pilot and healthy observations before the main runs. Capture continues whether or not an alert fires. Each episode supplies one snapshot for the paired offline comparison, which also records input size and inference latency.
+
+\section{Contribution and Scope}
+
+The pilot trials show which signals were available for each of the four fault types. The planned study will measure detection across repeated episodes and compare the model's first responses under the two evidence conditions. It will also produce versioned snapshots and proposals for the recovery-policy experiments. The repeated episodes will characterise variation within the chosen faults, application, and model.
+
+Chapter~\ref{ch:literature} reviews previous work on diagnosis and incident response. Chapter~\ref{ch:methodology} defines the fault, alert, and inference comparisons, and Chapter~\ref{ch:implementation} describes the instrumentation. Chapter~\ref{ch:evaluation} reports the pilot results. Chapter~\ref{ch:conclusion} sets out what remains to be tested.
